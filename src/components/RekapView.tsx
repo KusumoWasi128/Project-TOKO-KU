@@ -18,12 +18,14 @@ import {
 import { downloadRekapPdf } from '../utils/pdfRekap';
 
 interface RekapViewProps {
+  storeName: string;
   transactions: Transaction[];
   kasbonPayments: KasbonPayment[];
   onOpenDataModal: () => void;
 }
 
 export function RekapView({
+  storeName,
   transactions,
   kasbonPayments,
   onOpenDataModal,
@@ -122,6 +124,7 @@ export function RekapView({
             type="button"
             onClick={() =>
               downloadRekapPdf({
+                storeName,
                 dateKey: selectedDateKey,
                 ...dayStats,
               })

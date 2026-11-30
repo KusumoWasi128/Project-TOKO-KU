@@ -5,6 +5,7 @@ const STORAGE_KEY = 'tokoku_store_v1';
 const SEEDED_KEY = 'tokoku_seeded_v1';
 
 export const EMPTY_STORE: StoreState = {
+  storeName: 'Toko Ku',
   products: [],
   customers: [],
   transactions: [],
@@ -69,6 +70,7 @@ export function createBackupPayload(state: StoreState): StoreBackupFile {
     version: 1,
     appName: 'Toko Ku',
     exportedAt: new Date().toISOString(),
+    storeName: state.storeName?.trim() || 'Toko Ku',
     products: state.products,
     customers: state.customers,
     transactions: state.transactions,
@@ -82,6 +84,10 @@ export function parseBackupFile(text: string): StoreState {
     throw new Error('Format file backup tidak cocok dengan Toko Ku.');
   }
   return {
+    storeName:
+      typeof parsed.storeName === 'string' && parsed.storeName.trim()
+        ? parsed.storeName.trim()
+        : 'Toko Ku',
     products: parsed.products,
     customers: parsed.customers,
     transactions: parsed.transactions,

@@ -223,6 +223,7 @@ export function createSampleData(): StoreState {
   ];
 
   return {
+    storeName: 'Toko Ku',
     products,
     customers,
     transactions,

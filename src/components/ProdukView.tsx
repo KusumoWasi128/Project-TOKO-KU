@@ -4,20 +4,22 @@ import {
   Edit3,
   Package,
   Plus,
+  ScanBarcode,
   Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { Product } from '../types';
 import { formatRupiah, LOW_STOCK_THRESHOLD } from '../utils/format';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { ProductFormModal } from './ProductFormModal';
 
 interface ProdukViewProps {
   products: Product[];
-  onAddProduct: (data: { name: string; price: number; stock: number }) => void;
+  onAddProduct: (data: { name: string; price: number; stock: number; barcode?: string }) => void;
   onUpdateProduct: (
     productId: string,
-    data: { name: string; price: number; stock: number }
+    data: { name: string; price: number; stock: number; barcode?: string }
   ) => void;
   onQuickRestock: (productId: string, delta: number) => void;
   onDeleteProduct: (productId: string) => void;
@@ -36,6 +38,9 @@ export function ProdukView({
   const [filterMode, setFilterMode] = useState<'all' | 'low'>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [prefillBarcode, setPrefillBarcode] = useState<string | undefined>(undefined);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [unmatchedBarcode, setUnmatchedBarcode] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const lowStockCount = useMemo(
@@ -48,11 +53,29 @@ export function ProdukView({
     return products
       .filter((p) => {
         if (filterMode === 'low' && p.stock > LOW_STOCK_THRESHOLD) return false;
-        if (q && !p.name.toLowerCase().includes(q)) return false;
+        if (q) {
+          const nameMatch = p.name.toLowerCase().includes(q);
+          const barcodeMatch = p.barcode ? p.barcode.toLowerCase().includes(q) : false;
+          if (!nameMatch && !barcodeMatch) return false;
+        }
         return true;
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   }, [products, searchQuery, filterMode]);
+
+  function handleBarcodeScanned(code: string) {
+    setScannerOpen(false);
+    const match = products.find(
+      (p) => p.barcode && p.barcode.trim().toLowerCase() === code.trim().toLowerCase()
+    );
+    if (match) {
+      setUnmatchedBarcode(null);
+      setFilterMode('all');
+      setSearchQuery(code);
+    } else {
+      setUnmatchedBarcode(code);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -125,42 +148,80 @@ export function ProdukView({
       ) : (
         <div className="bg-white rounded-2xl border border-stone-200/90 overflow-hidden">
           {/* Search & Filter */}
-          <div className="p-4 border-b border-stone-100 flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama barang..."
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 bg-stone-50/70 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+          <div className="p-4 border-b border-stone-100 space-y-3">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="flex flex-1 gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setUnmatchedBarcode(null);
+                    }}
+                    placeholder="Cari nama barang atau kode barcode..."
+                    className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 bg-stone-50/70 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-stone-300 bg-white text-stone-800 text-sm font-semibold hover:bg-stone-50 inline-flex items-center gap-1.5 shrink-0"
+                  aria-label="Scan barcode untuk cari atau tambah produk"
+                >
+                  <ScanBarcode className="w-4 h-4 text-emerald-700" />
+                  <span>Scan</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-xl shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('all')}
+                  className={`min-h-[40px] px-3.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    filterMode === 'all'
+                      ? 'bg-white text-stone-900 shadow-xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Semua ({products.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('low')}
+                  className={`min-h-[40px] px-3.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    filterMode === 'low'
+                      ? 'bg-white text-red-700 shadow-xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Stok Sedikit ({lowStockCount})
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-xl shrink-0">
-              <button
-                type="button"
-                onClick={() => setFilterMode('all')}
-                className={`min-h-[40px] px-3.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                  filterMode === 'all'
-                    ? 'bg-white text-stone-900 shadow-xs'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                Semua ({products.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterMode('low')}
-                className={`min-h-[40px] px-3.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                  filterMode === 'low'
-                    ? 'bg-white text-red-700 shadow-xs'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                Stok Sedikit ({lowStockCount})
-              </button>
-            </div>
+            {unmatchedBarcode && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <p className="text-sm text-amber-950">
+                  Barcode <strong className="tabular-nums">{unmatchedBarcode}</strong> belum ada di
+                  daftar produk.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setPrefillBarcode(unmatchedBarcode);
+                    setUnmatchedBarcode(null);
+                    setModalOpen(true);
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Tambah Produk Ini</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {filteredProducts.length === 0 ? (
@@ -191,7 +252,7 @@ export function ProdukView({
                         </span>
                       </div>
 
-                      <div className="mt-1 flex items-center gap-2 text-sm">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                         {isOut ? (
                           <span className="inline-flex items-center gap-1.5 font-bold text-red-700">
                             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -206,6 +267,16 @@ export function ProdukView({
                           <span className="text-stone-600 tabular-nums">
                             Stok: <strong className="text-stone-800">{product.stock}</strong>
                           </span>
+                        )}
+                        {product.barcode && (
+                          <>
+                            <span aria-hidden="true" className="text-stone-400">
+                              ·
+                            </span>
+                            <span className="text-xs text-stone-500 tabular-nums">
+                              Barcode: {product.barcode}
+                            </span>
+                          </>
                         )}
                       </div>
                     </div>
@@ -284,9 +355,11 @@ export function ProdukView({
       <ProductFormModal
         isOpen={modalOpen}
         initialProduct={editingProduct}
+        initialBarcode={prefillBarcode}
         onClose={() => {
           setModalOpen(false);
           setEditingProduct(null);
+          setPrefillBarcode(undefined);
         }}
         onSave={(data) => {
           if (editingProduct) {
@@ -296,7 +369,16 @@ export function ProdukView({
           }
           setModalOpen(false);
           setEditingProduct(null);
+          setPrefillBarcode(undefined);
         }}
+      />
+
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        title="Scan Barcode Produk"
+        subtitle="Scan untuk mencari barang atau menambah produk baru."
+        onClose={() => setScannerOpen(false)}
+        onDetected={handleBarcodeScanned}
       />
     </div>
   );

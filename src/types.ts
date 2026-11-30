@@ -7,6 +7,7 @@ export interface Product {
   name: string;
   price: number;
   stock: number;
+  barcode?: string;
 }
 
 export interface Customer {
@@ -47,6 +48,7 @@ export interface KasbonPayment {
 }
 
 export interface StoreState {
+  storeName?: string;
   products: Product[];
   customers: Customer[];
   transactions: Transaction[];

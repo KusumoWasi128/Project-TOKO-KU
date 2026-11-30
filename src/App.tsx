@@ -58,11 +58,20 @@ export default function App() {
     saveStore(store);
   }, [store]);
 
+  const displayStoreName = store.storeName?.trim() || 'Toko Ku';
+
   const isStoreEmpty =
     store.products.length === 0 &&
     store.customers.length === 0 &&
     store.transactions.length === 0 &&
     store.kasbonPayments.length === 0;
+
+  function handleUpdateStoreName(name: string) {
+    setStore((prev) => ({
+      ...prev,
+      storeName: name.trim() || 'Toko Ku',
+    }));
+  }
 
   function handleAddCustomer(data: {
     nickname: string;
@@ -133,28 +142,41 @@ export default function App() {
     }));
   }
 
-  function handleAddProduct(data: { name: string; price: number; stock: number }) {
+  function handleAddProduct(data: {
+    name: string;
+    price: number;
+    stock: number;
+    barcode?: string;
+  }): Product {
     const newProduct: Product = {
       id: generateId('prod'),
       name: data.name,
       price: data.price,
       stock: Math.max(0, data.stock),
+      barcode: data.barcode,
     };
     setStore((prev) => ({
       ...prev,
       products: [...prev.products, newProduct],
     }));
+    return newProduct;
   }
 
   function handleUpdateProduct(
     productId: string,
-    data: { name: string; price: number; stock: number }
+    data: { name: string; price: number; stock: number; barcode?: string }
   ) {
     setStore((prev) => ({
       ...prev,
       products: prev.products.map((p) =>
         p.id === productId
-          ? { ...p, name: data.name, price: data.price, stock: Math.max(0, data.stock) }
+          ? {
+              ...p,
+              name: data.name,
+              price: data.price,
+              stock: Math.max(0, data.stock),
+              barcode: data.barcode,
+            }
           : p
       ),
     }));
@@ -299,9 +321,11 @@ export default function App() {
         )}
         {activeTab === 'home' && (
           <HomeView
+            storeName={displayStoreName}
             customers={store.customers}
             transactions={store.transactions}
             kasbonPayments={store.kasbonPayments}
+            onUpdateStoreName={handleUpdateStoreName}
             onGoToKasir={() => setActiveTab('kasir')}
             onGoToKasbon={() => setActiveTab('kasbon')}
           />
@@ -309,6 +333,7 @@ export default function App() {
 
         {activeTab === 'kasbon' && (
           <KasbonView
+            storeName={displayStoreName}
             customers={store.customers}
             transactions={store.transactions}
             kasbonPayments={store.kasbonPayments}
@@ -330,6 +355,7 @@ export default function App() {
             kasbonPayments={store.kasbonPayments}
             onCompleteSale={handleCompleteSale}
             onAddCustomer={handleAddCustomer}
+            onAddProduct={handleAddProduct}
             onPrintReceipt={setPrintableReceipt}
             onGoToProducts={() => setActiveTab('produk')}
             onGoToKasbon={() => setActiveTab('kasbon')}
@@ -350,6 +376,7 @@ export default function App() {
 
         {activeTab === 'rekap' && (
           <RekapView
+            storeName={displayStoreName}
             transactions={store.transactions}
             kasbonPayments={store.kasbonPayments}
             onOpenDataModal={() => setDataModalOpen(true)}
@@ -386,8 +413,10 @@ export default function App() {
       {/* DATA & BACKUP MODAL */}
       <DataModal
         isOpen={dataModalOpen}
+        storeName={displayStoreName}
         store={store}
         onClose={() => setDataModalOpen(false)}
+        onUpdateStoreName={handleUpdateStoreName}
         onRestore={(restored) => setStore(restored)}
         onLoadSample={handleLoadSample}
         onClearAll={handleClearAll}
@@ -397,12 +426,15 @@ export default function App() {
       {/* PRATINJAU & PRINT BUKTI PEMBAYARAN */}
       <ReceiptPrintModal
         receipt={printableReceipt}
+        storeName={displayStoreName}
         onClose={() => setPrintableReceipt(null)}
       />
 
       {/* LEMBAR KHUSUS PRINT */}
       <div className="hidden print-only-sheet">
-        {printableReceipt && <ReceiptContent receipt={printableReceipt} />}
+        {printableReceipt && (
+          <ReceiptContent receipt={printableReceipt} storeName={displayStoreName} />
+        )}
       </div>
     </>
   );

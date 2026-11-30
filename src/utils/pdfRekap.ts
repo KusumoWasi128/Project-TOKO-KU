@@ -3,6 +3,7 @@ import { KasbonPayment, Transaction } from '../types';
 import { formatDateHeading, formatRupiah, formatTimeShort } from './format';
 
 export interface DailyRekapPdfInput {
+  storeName?: string;
   dateKey: string;
   txCount: number;
   tunaiTotal: number;
@@ -38,11 +39,13 @@ export function downloadRekapPdf(data: DailyRekapPdfInput): void {
     }
   };
 
+  const safeStore = data.storeName?.trim() || 'Toko Ku';
+
   // Header
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(28, 25, 23);
-  doc.text('TOKO KU', margin, y);
+  doc.text(safeStore.toUpperCase(), margin, y);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -187,7 +190,7 @@ export function downloadRekapPdf(data: DailyRekapPdfInput): void {
     doc.setFontSize(8.5);
     doc.setTextColor(120, 113, 108);
     doc.text(
-      `Toko Ku · Rekap Harian · Halaman ${i} dari ${totalPages}`,
+      `${safeStore} · Rekap Harian · Halaman ${i} dari ${totalPages}`,
       pageWidth / 2,
       pageHeight - 8,
       { align: 'center' }

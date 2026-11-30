@@ -30,6 +30,7 @@ import { CustomerFormModal } from './CustomerFormModal';
 import { PrintableReceipt } from './ReceiptPrintModal';
 
 interface KasbonViewProps {
+  storeName: string;
   customers: Customer[];
   transactions: Transaction[];
   kasbonPayments: KasbonPayment[];
@@ -54,6 +55,7 @@ type KasbonTab = 'unpaid' | 'paid';
 type ActiveActionPanel = 'none' | 'pay' | 'message';
 
 export function KasbonView({
+  storeName,
   customers,
   transactions,
   kasbonPayments,
@@ -159,7 +161,7 @@ export function KasbonView({
 
   function openMessagePanel(summary: CustomerKasbonSummary) {
     setActionPanel(actionPanel === 'message' ? 'none' : 'message');
-    setBillingText(buildBillingMessage(summary.customer.nickname, summary.unpaidTotal));
+    setBillingText(buildBillingMessage(summary.customer.nickname, summary.unpaidTotal, storeName));
     setCopied(false);
     setPaySuccessText('');
     setLastPaymentReceipt(null);

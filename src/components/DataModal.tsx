@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,8 +17,10 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface DataModalProps {
   isOpen: boolean;
+  storeName: string;
   store: StoreState;
   onClose: () => void;
+  onUpdateStoreName: (name: string) => void;
   onRestore: (newState: StoreState) => void;
   onLoadSample: () => void;
   onClearAll: () => void;
@@ -26,17 +28,30 @@ interface DataModalProps {
 
 export function DataModal({
   isOpen,
+  storeName,
   store,
   onClose,
+  onUpdateStoreName,
   onRestore,
   onLoadSample,
   onClearAll,
 }: DataModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [nameInput, setNameInput] = useState(storeName);
   const [pendingRestore, setPendingRestore] = useState<StoreState | null>(null);
   const [confirmSample, setConfirmSample] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setNameInput(storeName);
+      setFeedback(null);
+      setConfirmSample(false);
+      setConfirmClear(false);
+      setPendingRestore(null);
+    }
+  }, [isOpen, storeName]);
 
   if (!isOpen) return null;
 
@@ -178,6 +193,44 @@ export function DataModal({
               <span>{feedback.text}</span>
             </div>
           )}
+
+          {/* Nama Warung / Toko Sendiri */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = nameInput.trim() || 'Toko Ku';
+              onUpdateStoreName(clean);
+              setNameInput(clean);
+              setFeedback({
+                type: 'ok',
+                text: `Nama warung diubah menjadi "${clean}". Akan otomatis tampil di struk, PDF rekap, dan pesan tagihan.`,
+              });
+            }}
+            className="space-y-1.5"
+          >
+            <label
+              htmlFor="custom-store-name"
+              className="block text-xs font-semibold text-stone-600"
+            >
+              Nama Warung / Toko Anda (muncul di struk, PDF, &amp; pesan WA)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="custom-store-name"
+                type="text"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="Contoh: Warung Berkah"
+                className="flex-1 min-h-[46px] px-3.5 rounded-xl border border-stone-300 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              <button
+                type="submit"
+                className="min-h-[46px] px-4 rounded-xl bg-stone-900 text-white text-sm font-semibold hover:bg-stone-800 whitespace-nowrap"
+              >
+                Simpan Nama
+              </button>
+            </div>
+          </form>
 
           {/* Ringkasan data tersimpan */}
           <div className="px-4 py-3 rounded-xl bg-stone-50 border border-stone-200/80 text-sm text-stone-700 flex flex-wrap gap-x-3 gap-y-1">

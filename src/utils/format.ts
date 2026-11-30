@@ -95,8 +95,13 @@ export function normalizeWhatsAppNumber(raw?: string): string {
   return digits;
 }
 
-export function buildBillingMessage(customerName: string, unpaidTotal: number): string {
-  return `Halo ${customerName}, izin mengingatkan catatan kasbon di Toko Ku saat ini totalnya ${formatRupiah(unpaidTotal)}. Kalau belum bisa dilunasi semua, boleh dicicil dulu sesuai kemampuan ya. Terima kasih banyak.`;
+export function buildBillingMessage(
+  customerName: string,
+  unpaidTotal: number,
+  storeName = 'Toko Ku'
+): string {
+  const safeStore = storeName.trim() || 'Toko Ku';
+  return `Halo ${customerName}, izin mengingatkan catatan kasbon di ${safeStore} saat ini totalnya ${formatRupiah(unpaidTotal)}. Kalau belum bisa dilunasi semua, boleh dicicil dulu sesuai kemampuan ya. Terima kasih banyak.`;
 }
 
 export function buildWhatsAppLink(phone: string | undefined, message: string): string {

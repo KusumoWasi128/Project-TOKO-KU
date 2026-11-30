@@ -25,14 +25,24 @@ export type PrintableReceipt =
 
 interface ReceiptPrintModalProps {
   receipt: PrintableReceipt | null;
+  storeName?: string;
   onClose: () => void;
 }
 
-export function ReceiptContent({ receipt }: { receipt: PrintableReceipt }) {
+export function ReceiptContent({
+  receipt,
+  storeName = 'Toko Ku',
+}: {
+  receipt: PrintableReceipt;
+  storeName?: string;
+}) {
+  const safeStore = storeName.trim() || 'Toko Ku';
   return (
     <div className="bg-white text-stone-900 p-5 sm:p-6 max-w-sm mx-auto font-sans">
       <div className="text-center border-b border-dashed border-stone-300 pb-4">
-        <h3 className="text-xl font-extrabold tracking-tight text-stone-900">TOKO KU</h3>
+        <h3 className="text-xl font-extrabold tracking-tight text-stone-900 uppercase">
+          {safeStore}
+        </h3>
         <p className="text-xs font-semibold text-stone-600 mt-0.5">
           {receipt.kind === 'kasbon_payment'
             ? 'Bukti Pembayaran Kasbon'
@@ -147,14 +157,14 @@ export function ReceiptContent({ receipt }: { receipt: PrintableReceipt }) {
         <p className="text-xs text-stone-500">
           {receipt.kind === 'kasbon_payment'
             ? 'Terima kasih, pembayaran kasbon sudah dicatat.'
-            : 'Terima kasih sudah belanja di Toko Ku!'}
+            : `Terima kasih sudah belanja di ${safeStore}!`}
         </p>
       </div>
     </div>
   );
 }
 
-export function ReceiptPrintModal({ receipt, onClose }: ReceiptPrintModalProps) {
+export function ReceiptPrintModal({ receipt, storeName, onClose }: ReceiptPrintModalProps) {
   if (!receipt) return null;
 
   return (
@@ -182,7 +192,7 @@ export function ReceiptPrintModal({ receipt, onClose }: ReceiptPrintModalProps) 
 
         <div className="p-4 overflow-y-auto">
           <div className="rounded-2xl border border-stone-200 bg-white overflow-hidden shadow-xs">
-            <ReceiptContent receipt={receipt} />
+            <ReceiptContent receipt={receipt} storeName={storeName} />
           </div>
         </div>
 

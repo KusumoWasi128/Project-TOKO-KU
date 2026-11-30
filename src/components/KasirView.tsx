@@ -7,6 +7,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  ScanBarcode,
   Search,
   ShoppingBag,
   ShoppingCart,
@@ -18,7 +19,9 @@ import {
 import { CartItem, Customer, KasbonPayment, PaymentMethod, Product, Transaction } from '../types';
 import { formatRupiah, LOW_STOCK_THRESHOLD, parseDigits } from '../utils/format';
 import { computeCustomerSummaries } from '../utils/kasbon';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { CustomerFormModal } from './CustomerFormModal';
+import { ProductFormModal } from './ProductFormModal';
 import { PrintableReceipt } from './ReceiptPrintModal';
 
 interface KasirViewProps {
@@ -36,6 +39,7 @@ interface KasirViewProps {
     customerName?: string;
   }) => void;
   onAddCustomer: (data: { nickname: string; whatsapp?: string; creditLimit?: number }) => Customer;
+  onAddProduct: (data: { name: string; price: number; stock: number; barcode?: string }) => Product;
   onPrintReceipt: (receipt: PrintableReceipt) => void;
   onGoToProducts: () => void;
   onGoToKasbon: () => void;
@@ -49,6 +53,7 @@ export function KasirView({
   kasbonPayments,
   onCompleteSale,
   onAddCustomer,
+  onAddProduct,
   onPrintReceipt,
   onGoToProducts,
   onGoToKasbon,
@@ -62,6 +67,9 @@ export function KasirView({
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
+  const [productModalOpen, setProductModalOpen] = useState(false);
 
   // Peringatan batas kasbon sebelum simpan
   const [limitWarningConfirmed, setLimitWarningConfirmed] = useState(false);
@@ -87,7 +95,12 @@ export function KasirView({
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return products
-      .filter((p) => !q || p.name.toLowerCase().includes(q))
+      .filter((p) => {
+        if (!q) return true;
+        const nameMatch = p.name.toLowerCase().includes(q);
+        const barcodeMatch = p.barcode ? p.barcode.toLowerCase().includes(q) : false;
+        return nameMatch || barcodeMatch;
+      })
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   }, [products, searchQuery]);
 
@@ -159,6 +172,23 @@ export function KasirView({
         ...prev,
         { productId: product.id, name: product.name, price: product.price, qty: 1 },
       ]);
+    }
+  }
+
+  function handleBarcodeDetected(code: string) {
+    setScannerOpen(false);
+    const cleaned = code.trim().toLowerCase();
+    const match = products.find(
+      (p) => p.barcode && p.barcode.trim().toLowerCase() === cleaned
+    );
+    if (match) {
+      setUnknownBarcode(null);
+      addToCart(match);
+      if (match.stock > 0) {
+        showNotice(`Ditambahkan ke keranjang: ${match.name}`);
+      }
+    } else {
+      setUnknownBarcode(code.trim());
     }
   }
 
@@ -407,16 +437,65 @@ export function KasirView({
               mobilePane === 'catalog' ? 'block' : 'hidden lg:block'
             }`}
           >
-            <div className="bg-white rounded-2xl border border-stone-200/90 p-3.5 flex items-center gap-2.5">
-              <Search className="w-5 h-5 text-stone-400 shrink-0 ml-1" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari barang yang dibeli..."
-                className="w-full min-h-[40px] bg-transparent text-base text-stone-900 placeholder:text-stone-400 focus:outline-none"
-              />
+            <div className="flex gap-2">
+              <div className="flex-1 bg-white rounded-2xl border border-stone-200/90 p-3 flex items-center gap-2.5">
+                <Search className="w-5 h-5 text-stone-400 shrink-0 ml-1" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setUnknownBarcode(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && searchQuery.trim()) {
+                      const exact = products.find(
+                        (p) =>
+                          p.barcode &&
+                          p.barcode.trim().toLowerCase() === searchQuery.trim().toLowerCase()
+                      );
+                      if (exact) {
+                        e.preventDefault();
+                        addToCart(exact);
+                        setSearchQuery('');
+                        if (exact.stock > 0) {
+                          showNotice(`Ditambahkan ke keranjang: ${exact.name}`);
+                        }
+                      }
+                    }
+                  }}
+                  placeholder="Cari nama barang atau scan barcode..."
+                  className="w-full min-h-[40px] bg-transparent text-base text-stone-900 placeholder:text-stone-400 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="min-h-[56px] px-4 rounded-2xl bg-white border border-stone-200/90 text-stone-800 font-bold text-sm hover:bg-stone-50 active:scale-[0.98] transition-all inline-flex items-center gap-2 shrink-0"
+                aria-label="Scan barcode barang"
+              >
+                <ScanBarcode className="w-5 h-5 text-emerald-700" />
+                <span className="hidden sm:inline">Scan</span>
+              </button>
             </div>
+
+            {unknownBarcode && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <p className="text-sm text-amber-950">
+                  Barcode <strong className="tabular-nums">{unknownBarcode}</strong> belum ada di
+                  daftar produk.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setProductModalOpen(true)}
+                  className="min-h-[42px] px-4 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Tambah Produk Baru</span>
+                </button>
+              </div>
+            )}
 
             {filteredProducts.length === 0 ? (
               <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-sm text-stone-500">
@@ -891,6 +970,32 @@ export function KasirView({
           setSelectedCustomerId(created.id);
           setCustomerModalOpen(false);
           setLimitWarningConfirmed(false);
+        }}
+      />
+
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        title="Scan Barcode di Kasir"
+        subtitle="Barang otomatis masuk ke keranjang belanja."
+        onClose={() => setScannerOpen(false)}
+        onDetected={handleBarcodeDetected}
+      />
+
+      <ProductFormModal
+        isOpen={productModalOpen}
+        initialBarcode={unknownBarcode ?? undefined}
+        onClose={() => {
+          setProductModalOpen(false);
+          setUnknownBarcode(null);
+        }}
+        onSave={(data) => {
+          const created = onAddProduct(data);
+          setProductModalOpen(false);
+          setUnknownBarcode(null);
+          if (created.stock > 0) {
+            addToCart(created);
+            showNotice(`Produk "${created.name}" disimpan & masuk keranjang!`);
+          }
         }}
       />
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, ShoppingCart, Sparkles, Wallet } from 'lucide-react';
+import { Check, Edit3, RefreshCw, ShoppingCart, Sparkles, Wallet } from 'lucide-react';
 import { Customer, KasbonPayment, Transaction } from '../types';
 import { formatRupiah } from '../utils/format';
 import { computeCustomerSummaries } from '../utils/kasbon';
@@ -68,17 +68,21 @@ function loadOrInitReminder(): ReminderState {
 }
 
 interface HomeViewProps {
+  storeName: string;
   customers: Customer[];
   transactions: Transaction[];
   kasbonPayments: KasbonPayment[];
+  onUpdateStoreName: (name: string) => void;
   onGoToKasir: () => void;
   onGoToKasbon: () => void;
 }
 
 export function HomeView({
+  storeName,
   customers,
   transactions,
   kasbonPayments,
+  onUpdateStoreName,
   onGoToKasir,
   onGoToKasbon,
 }: HomeViewProps) {
@@ -87,6 +91,8 @@ export function HomeView({
     loadOrInitReminder()
   );
   const [logoError, setLogoError] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(storeName);
 
   // Jam & tanggal mengikuti waktu default di HP/perangkat pengguna
   useEffect(() => {
@@ -191,13 +197,73 @@ export function HomeView({
           )}
         </div>
 
-        <div className="p-6 sm:p-8 text-center space-y-2">
-          <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-stone-900 tabular-nums">
-            {timeFormatted}
-          </p>
-          <p className="text-base sm:text-lg font-semibold text-stone-600 capitalize">
-            {dateFormatted}
-          </p>
+        <div className="p-6 sm:p-8 text-center space-y-4">
+          <div className="space-y-1">
+            {editingName ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onUpdateStoreName(draftName.trim() || 'Toko Ku');
+                  setEditingName(false);
+                }}
+                className="flex flex-col sm:flex-row items-center justify-center gap-2 max-w-sm mx-auto"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  placeholder="Nama warung / toko Anda"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-stone-300 bg-white text-center sm:text-left text-base font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftName(storeName);
+                      setEditingName(false);
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-xl border border-stone-300 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-4 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 inline-flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Simpan</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-stone-900">
+                  {storeName}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftName(storeName);
+                    setEditingName(true);
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 text-xs font-semibold text-stone-600 hover:bg-stone-50 hover:text-stone-900 inline-flex items-center gap-1"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Ganti nama warung</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5 pt-1 border-t border-stone-100">
+            <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-stone-900 tabular-nums">
+              {timeFormatted}
+            </p>
+            <p className="text-base sm:text-lg font-semibold text-stone-600 capitalize">
+              {dateFormatted}
+            </p>
+          </div>
         </div>
       </section>
 
