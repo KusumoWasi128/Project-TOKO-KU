@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -107,6 +108,29 @@ export function DataModal({
     onClearAll();
     setConfirmClear(false);
     setFeedback({ type: 'ok', text: 'Semua data sudah dihapus. Sekarang mulai dari kosong.' });
+  }
+
+  async function handleForceUpdateApp() {
+    if (!navigator.onLine) {
+      setFeedback({
+        type: 'err',
+        text: 'Hubungkan ke internet dulu untuk mengecek versi aplikasi terbaru.',
+      });
+      return;
+    }
+    try {
+      if ('caches' in window) {
+        const names = await caches.keys();
+        await Promise.all(names.map((n) => caches.delete(n)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update()));
+      }
+      window.location.reload();
+    } catch {
+      window.location.reload();
+    }
   }
 
   return (
@@ -234,6 +258,15 @@ export function DataModal({
           )}
 
           <div className="border-t border-stone-200 pt-4 space-y-2.5">
+            <button
+              type="button"
+              onClick={handleForceUpdateApp}
+              className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-stone-800 font-semibold text-sm hover:bg-stone-50 transition-colors flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>Perbarui Versi Aplikasi (Tanpa Hapus Data)</span>
+            </button>
+
             <button
               type="button"
               onClick={handleSampleClick}

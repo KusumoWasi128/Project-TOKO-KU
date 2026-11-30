@@ -14,6 +14,11 @@ import { HomeView, LOGO_SRC } from './components/HomeView';
 import { KasbonView } from './components/KasbonView';
 import { KasirView } from './components/KasirView';
 import { ProdukView } from './components/ProdukView';
+import {
+  PrintableReceipt,
+  ReceiptContent,
+  ReceiptPrintModal,
+} from './components/ReceiptPrintModal';
 import { RekapView } from './components/RekapView';
 import { createSampleData } from './data/sampleData';
 import {
@@ -46,6 +51,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [dataModalOpen, setDataModalOpen] = useState(false);
   const [headerLogoError, setHeaderLogoError] = useState(false);
+  const [printableReceipt, setPrintableReceipt] = useState<PrintableReceipt | null>(null);
   const isOnline = useOnlineStatus();
 
   useEffect(() => {
@@ -219,8 +225,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F7F6] text-stone-900 pb-20 md:pb-10">
-      {/* TOP BAR (Compact 48px on mobile, 3-zone contract on desktop) */}
+    <>
+      <div className="no-print min-h-screen bg-[#F6F7F6] text-stone-900 pb-20 md:pb-10">
+        {/* TOP BAR (Compact 48px on mobile, 3-zone contract on desktop) */}
       <header className="sticky top-0 z-30 h-12 md:h-16 bg-white/95 backdrop-blur-md border-b border-stone-200/80">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           <button
@@ -309,6 +316,7 @@ export default function App() {
             onAddCustomer={handleAddCustomer}
             onUpdateCustomer={handleUpdateCustomer}
             onRecordPayment={handleRecordPayment}
+            onPrintReceipt={setPrintableReceipt}
             onGoToKasir={() => setActiveTab('kasir')}
             onLoadSample={handleLoadSample}
           />
@@ -322,6 +330,7 @@ export default function App() {
             kasbonPayments={store.kasbonPayments}
             onCompleteSale={handleCompleteSale}
             onAddCustomer={handleAddCustomer}
+            onPrintReceipt={setPrintableReceipt}
             onGoToProducts={() => setActiveTab('produk')}
             onGoToKasbon={() => setActiveTab('kasbon')}
             onLoadSample={handleLoadSample}
@@ -383,6 +392,18 @@ export default function App() {
         onLoadSample={handleLoadSample}
         onClearAll={handleClearAll}
       />
-    </div>
+      </div>
+
+      {/* PRATINJAU & PRINT BUKTI PEMBAYARAN */}
+      <ReceiptPrintModal
+        receipt={printableReceipt}
+        onClose={() => setPrintableReceipt(null)}
+      />
+
+      {/* LEMBAR KHUSUS PRINT */}
+      <div className="hidden print-only-sheet">
+        {printableReceipt && <ReceiptContent receipt={printableReceipt} />}
+      </div>
+    </>
   );
 }

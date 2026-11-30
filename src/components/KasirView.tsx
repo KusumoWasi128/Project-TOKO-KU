@@ -5,6 +5,7 @@ import {
   CreditCard,
   Minus,
   Plus,
+  Printer,
   QrCode,
   Search,
   ShoppingBag,
@@ -18,6 +19,7 @@ import { CartItem, Customer, KasbonPayment, PaymentMethod, Product, Transaction 
 import { formatRupiah, LOW_STOCK_THRESHOLD, parseDigits } from '../utils/format';
 import { computeCustomerSummaries } from '../utils/kasbon';
 import { CustomerFormModal } from './CustomerFormModal';
+import { PrintableReceipt } from './ReceiptPrintModal';
 
 interface KasirViewProps {
   products: Product[];
@@ -34,6 +36,7 @@ interface KasirViewProps {
     customerName?: string;
   }) => void;
   onAddCustomer: (data: { nickname: string; whatsapp?: string; creditLimit?: number }) => Customer;
+  onPrintReceipt: (receipt: PrintableReceipt) => void;
   onGoToProducts: () => void;
   onGoToKasbon: () => void;
   onLoadSample: () => void;
@@ -46,6 +49,7 @@ export function KasirView({
   kasbonPayments,
   onCompleteSale,
   onAddCustomer,
+  onPrintReceipt,
   onGoToProducts,
   onGoToKasbon,
   onLoadSample,
@@ -65,8 +69,11 @@ export function KasirView({
   // Feedback / Toast
   const [notice, setNotice] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<{
+    dateISO: string;
+    items: CartItem[];
     total: number;
     method: PaymentMethod;
+    cashReceived?: number;
     change?: number;
     customerName?: string;
     itemCount: number;
@@ -197,8 +204,11 @@ export function KasirView({
         change: cashChange,
       });
       setLastReceipt({
+        dateISO: new Date().toISOString(),
+        items: [...cart],
         total: cartTotal,
         method: 'tunai',
+        cashReceived: cashReceivedNum,
         change: cashChange,
         itemCount: cartItemCount,
       });
@@ -209,6 +219,8 @@ export function KasirView({
         paymentMethod: 'qris',
       });
       setLastReceipt({
+        dateISO: new Date().toISOString(),
+        items: [...cart],
         total: cartTotal,
         method: 'qris',
         itemCount: cartItemCount,
@@ -230,6 +242,8 @@ export function KasirView({
         customerName: selectedCustomerSummary.customer.nickname,
       });
       setLastReceipt({
+        dateISO: new Date().toISOString(),
+        items: [...cart],
         total: cartTotal,
         method: 'kasbon',
         customerName: selectedCustomerSummary.customer.nickname,
@@ -273,7 +287,26 @@ export function KasirView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                onPrintReceipt({
+                  kind: 'sale',
+                  dateISO: lastReceipt.dateISO,
+                  items: lastReceipt.items,
+                  total: lastReceipt.total,
+                  paymentMethod: lastReceipt.method,
+                  cashReceived: lastReceipt.cashReceived,
+                  change: lastReceipt.change,
+                  customerName: lastReceipt.customerName,
+                })
+              }
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-semibold text-sm hover:bg-emerald-100/50 inline-flex items-center gap-2"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print Bukti</span>
+            </button>
             {lastReceipt.method === 'kasbon' && (
               <button
                 type="button"

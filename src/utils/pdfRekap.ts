@@ -1,0 +1,198 @@
+import { jsPDF } from 'jspdf';
+import { KasbonPayment, Transaction } from '../types';
+import { formatDateHeading, formatRupiah, formatTimeShort } from './format';
+
+export interface DailyRekapPdfInput {
+  dateKey: string;
+  txCount: number;
+  tunaiTotal: number;
+  qrisTotal: number;
+  kasbonBaruTotal: number;
+  kasbonDibayarTotal: number;
+  kasbonDibayarTunai: number;
+  kasbonDibayarQris: number;
+  totalUangMasuk: number;
+  activities: Array<
+    | { kind: 'tx'; dateISO: string; tx: Transaction }
+    | { kind: 'pay'; dateISO: string; payment: KasbonPayment }
+  >;
+}
+
+export function downloadRekapPdf(data: DailyRekapPdfInput): void {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 16;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 18;
+
+  const ensureSpace = (neededMm: number) => {
+    if (y + neededMm > pageHeight - 16) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  // Header
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.setTextColor(28, 25, 23);
+  doc.text('TOKO KU', margin, y);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(87, 83, 78);
+  doc.text('Rekap Harian Warung', margin, y + 6);
+
+  const printedAt = new Date().toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  doc.text(`Dicetak: ${printedAt}`, pageWidth - margin, y + 6, { align: 'right' });
+
+  y += 12;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(28, 25, 23);
+  doc.text(formatDateHeading(data.dateKey), margin, y);
+
+  y += 5;
+  doc.setDrawColor(214, 211, 209);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 8;
+
+  // Ringkasan Harian
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('Ringkasan Hari Ini', margin, y);
+  y += 6;
+
+  const summaryRows: Array<[string, string, boolean?]> = [
+    ['Jumlah Transaksi', `${data.txCount} transaksi`],
+    ['Penjualan Tunai', formatRupiah(data.tunaiTotal)],
+    ['Penjualan QRIS', formatRupiah(data.qrisTotal)],
+    ['Kasbon Baru', formatRupiah(data.kasbonBaruTotal)],
+    [
+      `Kasbon Dibayar (Tunai ${formatRupiah(data.kasbonDibayarTunai)}, QRIS ${formatRupiah(
+        data.kasbonDibayarQris
+      )})`,
+      formatRupiah(data.kasbonDibayarTotal),
+    ],
+    ['Total Uang Masuk Hari Ini', formatRupiah(data.totalUangMasuk), true],
+  ];
+
+  summaryRows.forEach(([label, value, highlight]) => {
+    ensureSpace(8);
+    if (highlight) {
+      doc.setFillColor(236, 253, 245);
+      doc.rect(margin, y - 4.5, contentWidth, 7.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(6, 95, 70);
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(41, 37, 36);
+    }
+    doc.setFontSize(10);
+    doc.text(label, margin + 2, y);
+    doc.setFont('helvetica', 'bold');
+    doc.text(value, pageWidth - margin - 2, y, { align: 'right' });
+    y += 7;
+  });
+
+  y += 5;
+  doc.setDrawColor(214, 211, 209);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 8;
+
+  // Rincian Catatan
+  ensureSpace(12);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(28, 25, 23);
+  doc.text(`Rincian Catatan (${data.activities.length})`, margin, y);
+  y += 7;
+
+  if (data.activities.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(120, 113, 108);
+    doc.text('Belum ada transaksi atau pembayaran kasbon pada tanggal ini.', margin, y);
+  } else {
+    data.activities.forEach((row) => {
+      if (row.kind === 'pay') {
+        ensureSpace(14);
+        const p = row.payment;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(6, 95, 70);
+        doc.text(`${formatTimeShort(p.dateISO)} - ${p.customerName} bayar kasbon`, margin, y);
+        doc.text(`+ ${formatRupiah(p.amount)}`, pageWidth - margin, y, { align: 'right' });
+        y += 4.5;
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(87, 83, 78);
+        const noteText = `${p.method === 'qris' ? 'QRIS' : 'Tunai'}${
+          p.note ? ` · ${p.note}` : ''
+        }`;
+        doc.text(noteText, margin + 4, y);
+        y += 6;
+      } else {
+        const tx = row.tx;
+        const itemSummary = tx.items.map((i) => `${i.qty}x ${i.name}`).join(', ');
+        const wrappedItems = doc.splitTextToSize(itemSummary, contentWidth - 8) as string[];
+        ensureSpace(10 + wrappedItems.length * 4.5);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        if (tx.paymentMethod === 'kasbon') {
+          doc.setTextColor(185, 28, 28);
+        } else {
+          doc.setTextColor(28, 25, 23);
+        }
+
+        const title =
+          tx.paymentMethod === 'kasbon'
+            ? `${formatTimeShort(tx.dateISO)} - Kasbon (${tx.customerName || 'Pelanggan'})`
+            : tx.paymentMethod === 'qris'
+              ? `${formatTimeShort(tx.dateISO)} - Belanja QRIS`
+              : `${formatTimeShort(tx.dateISO)} - Belanja Tunai`;
+
+        doc.text(title, margin, y);
+        doc.text(formatRupiah(tx.total), pageWidth - margin, y, { align: 'right' });
+        y += 4.5;
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(87, 83, 78);
+        doc.text(wrappedItems, margin + 4, y);
+        y += wrappedItems.length * 4.2 + 3;
+      }
+    });
+  }
+
+  // Page numbers footer
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(120, 113, 108);
+    doc.text(
+      `Toko Ku · Rekap Harian · Halaman ${i} dari ${totalPages}`,
+      pageWidth / 2,
+      pageHeight - 8,
+      { align: 'center' }
+    );
+  }
+
+  doc.save(`tokoku-rekap-${data.dateKey}.pdf`);
+}

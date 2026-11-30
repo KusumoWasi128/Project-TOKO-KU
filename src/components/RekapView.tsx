@@ -3,6 +3,7 @@ import {
   Calendar,
   CheckCircle2,
   CreditCard,
+  FileDown,
   QrCode,
   ShoppingBag,
   Wallet,
@@ -14,6 +15,7 @@ import {
   formatTimeShort,
   getLocalDateKey,
 } from '../utils/format';
+import { downloadRekapPdf } from '../utils/pdfRekap';
 
 interface RekapViewProps {
   transactions: Transaction[];
@@ -116,6 +118,19 @@ export function RekapView({
               aria-label="Pilih tanggal rekap"
             />
           </label>
+          <button
+            type="button"
+            onClick={() =>
+              downloadRekapPdf({
+                dateKey: selectedDateKey,
+                ...dayStats,
+              })
+            }
+            className="min-h-[44px] px-4 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 active:scale-[0.99] transition-all inline-flex items-center gap-2 whitespace-nowrap"
+          >
+            <FileDown className="w-4 h-4 shrink-0" />
+            <span>Unduh PDF</span>
+          </button>
         </div>
       </section>
 

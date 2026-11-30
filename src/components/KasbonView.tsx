@@ -9,6 +9,7 @@ import {
   Edit3,
   MessageCircle,
   Plus,
+  Printer,
   Search,
   ShoppingBag,
   Sparkles,
@@ -26,6 +27,7 @@ import {
 } from '../utils/format';
 import { computeCustomerSummaries, CustomerKasbonSummary } from '../utils/kasbon';
 import { CustomerFormModal } from './CustomerFormModal';
+import { PrintableReceipt } from './ReceiptPrintModal';
 
 interface KasbonViewProps {
   customers: Customer[];
@@ -43,6 +45,7 @@ interface KasbonViewProps {
     method: 'tunai' | 'qris';
     note?: string;
   }) => void;
+  onPrintReceipt: (receipt: PrintableReceipt) => void;
   onGoToKasir: () => void;
   onLoadSample: () => void;
 }
@@ -58,6 +61,7 @@ export function KasbonView({
   onAddCustomer,
   onUpdateCustomer,
   onRecordPayment,
+  onPrintReceipt,
   onGoToKasir,
   onLoadSample,
 }: KasbonViewProps) {
@@ -77,6 +81,7 @@ export function KasbonView({
   const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState('');
   const [paySuccessText, setPaySuccessText] = useState('');
+  const [lastPaymentReceipt, setLastPaymentReceipt] = useState<PrintableReceipt | null>(null);
 
   // Pesan tagihan
   const [billingText, setBillingText] = useState('');
@@ -138,6 +143,7 @@ export function KasbonView({
     setMobileDetailOpen(true);
     setActionPanel('none');
     setPaySuccessText('');
+    setLastPaymentReceipt(null);
     setPayError('');
   }
 
@@ -148,6 +154,7 @@ export function KasbonView({
     setPayNote('');
     setPayError('');
     setPaySuccessText('');
+    setLastPaymentReceipt(null);
   }
 
   function openMessagePanel(summary: CustomerKasbonSummary) {
@@ -155,6 +162,7 @@ export function KasbonView({
     setBillingText(buildBillingMessage(summary.customer.nickname, summary.unpaidTotal));
     setCopied(false);
     setPaySuccessText('');
+    setLastPaymentReceipt(null);
   }
 
   function handleSavePayment(e: React.FormEvent, summary: CustomerKasbonSummary) {
@@ -172,21 +180,32 @@ export function KasbonView({
     }
 
     const willBePaidOff = amount === summary.unpaidTotal;
+    const trimmedNote = payNote.trim() || undefined;
+    const remainingAfter = Math.max(0, summary.unpaidTotal - amount);
     onRecordPayment({
       customerId: summary.customer.id,
       amount,
       method: payMethod,
-      note: payNote.trim() || undefined,
+      note: trimmedNote,
     });
 
     setActionPanel('none');
     setPayAmountDigits('');
     setPayNote('');
     setPayError('');
+    setLastPaymentReceipt({
+      kind: 'kasbon_payment',
+      dateISO: new Date().toISOString(),
+      customerName: summary.customer.nickname,
+      amount,
+      method: payMethod,
+      note: trimmedNote,
+      remainingAfter,
+    });
     setPaySuccessText(
       willBePaidOff
         ? `Alhamdulillah, kasbon ${summary.customer.nickname} sebesar ${formatRupiah(amount)} sudah lunas dan pindah ke riwayat!`
-        : `Pembayaran ${formatRupiah(amount)} dicatat. Sisa kasbon: ${formatRupiah(summary.unpaidTotal - amount)}.`
+        : `Pembayaran ${formatRupiah(amount)} dicatat. Sisa kasbon: ${formatRupiah(remainingAfter)}.`
     );
   }
 
@@ -547,9 +566,21 @@ export function KasbonView({
 
                   {/* Feedback sukses bayar */}
                   {paySuccessText && (
-                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-semibold flex items-start gap-2.5">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                      <span>{paySuccessText}</span>
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                        <span>{paySuccessText}</span>
+                      </div>
+                      {lastPaymentReceipt && (
+                        <button
+                          type="button"
+                          onClick={() => onPrintReceipt(lastPaymentReceipt)}
+                          className="min-h-[42px] px-3.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-semibold text-xs sm:text-sm hover:bg-emerald-100/50 inline-flex items-center justify-center gap-1.5 shrink-0"
+                        >
+                          <Printer className="w-4 h-4" />
+                          <span>Print Bukti Bayar</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -909,6 +940,25 @@ export function KasbonView({
                                     </span>
                                   </div>
                                 ))}
+                                <div className="pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onPrintReceipt({
+                                        kind: 'sale',
+                                        dateISO: item.tx.dateISO,
+                                        items: item.tx.items,
+                                        total: item.tx.total,
+                                        paymentMethod: 'kasbon',
+                                        customerName: selectedSummary.customer.nickname,
+                                      })
+                                    }
+                                    className="min-h-[36px] px-2.5 -ml-2.5 rounded-lg text-xs font-semibold text-stone-500 hover:text-stone-900 hover:bg-stone-100 inline-flex items-center gap-1.5 transition-colors"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    <span>Print catatan</span>
+                                  </button>
+                                </div>
                               </div>
                             </li>
                           );
@@ -929,6 +979,23 @@ export function KasbonView({
                                     {formatDateFriendly(item.payment.dateISO)}
                                     {item.payment.note ? ` · ${item.payment.note}` : ''}
                                   </p>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onPrintReceipt({
+                                        kind: 'kasbon_payment',
+                                        dateISO: item.payment.dateISO,
+                                        customerName: selectedSummary.customer.nickname,
+                                        amount: item.payment.amount,
+                                        method: item.payment.method,
+                                        note: item.payment.note,
+                                      })
+                                    }
+                                    className="mt-1 min-h-[36px] px-2.5 -ml-2.5 rounded-lg text-xs font-semibold text-emerald-800 hover:bg-emerald-50 inline-flex items-center gap-1.5 transition-colors"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    <span>Print bukti</span>
+                                  </button>
                                 </div>
                               </div>
                               <span className="text-base font-bold text-emerald-700 tabular-nums shrink-0">
