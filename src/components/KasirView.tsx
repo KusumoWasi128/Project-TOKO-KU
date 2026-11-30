@@ -1,0 +1,869 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CreditCard,
+  Minus,
+  Plus,
+  QrCode,
+  Search,
+  ShoppingBag,
+  ShoppingCart,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  Wallet,
+} from 'lucide-react';
+import { CartItem, Customer, KasbonPayment, PaymentMethod, Product, Transaction } from '../types';
+import { formatRupiah, LOW_STOCK_THRESHOLD, parseDigits } from '../utils/format';
+import { computeCustomerSummaries } from '../utils/kasbon';
+import { CustomerFormModal } from './CustomerFormModal';
+
+interface KasirViewProps {
+  products: Product[];
+  customers: Customer[];
+  transactions: Transaction[];
+  kasbonPayments: KasbonPayment[];
+  onCompleteSale: (payload: {
+    items: CartItem[];
+    total: number;
+    paymentMethod: PaymentMethod;
+    cashReceived?: number;
+    change?: number;
+    customerId?: string;
+    customerName?: string;
+  }) => void;
+  onAddCustomer: (data: { nickname: string; whatsapp?: string; creditLimit?: number }) => Customer;
+  onGoToProducts: () => void;
+  onGoToKasbon: () => void;
+  onLoadSample: () => void;
+}
+
+export function KasirView({
+  products,
+  customers,
+  transactions,
+  kasbonPayments,
+  onCompleteSale,
+  onAddCustomer,
+  onGoToProducts,
+  onGoToKasbon,
+  onLoadSample,
+}: KasirViewProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mobilePane, setMobilePane] = useState<'catalog' | 'cart'>('catalog');
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
+  const [cashDigits, setCashDigits] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+
+  // Peringatan batas kasbon sebelum simpan
+  const [limitWarningConfirmed, setLimitWarningConfirmed] = useState(false);
+
+  // Feedback / Toast
+  const [notice, setNotice] = useState<string | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<{
+    total: number;
+    method: PaymentMethod;
+    change?: number;
+    customerName?: string;
+    itemCount: number;
+  } | null>(null);
+
+  const customerSummaries = useMemo(
+    () => computeCustomerSummaries(customers, transactions, kasbonPayments),
+    [customers, transactions, kasbonPayments]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products
+      .filter((p) => !q || p.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  }, [products, searchQuery]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return customerSummaries
+      .filter((s) => !q || s.customer.nickname.toLowerCase().includes(q))
+      .sort((a, b) => a.customer.nickname.localeCompare(b.customer.nickname, 'id'));
+  }, [customerSummaries, customerSearch]);
+
+  const selectedCustomerSummary = useMemo(
+    () => customerSummaries.find((s) => s.customer.id === selectedCustomerId) ?? null,
+    [customerSummaries, selectedCustomerId]
+  );
+
+  const cartTotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.qty, 0),
+    [cart]
+  );
+
+  const cartItemCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.qty, 0),
+    [cart]
+  );
+
+  const cashReceivedNum = parseDigits(cashDigits);
+  const cashChange = cashReceivedNum - cartTotal;
+
+  const projectedKasbon = selectedCustomerSummary
+    ? selectedCustomerSummary.unpaidTotal + cartTotal
+    : cartTotal;
+
+  const willExceedLimit =
+    paymentMethod === 'kasbon' &&
+    selectedCustomerSummary !== null &&
+    typeof selectedCustomerSummary.customer.creditLimit === 'number' &&
+    selectedCustomerSummary.customer.creditLimit > 0 &&
+    projectedKasbon > selectedCustomerSummary.customer.creditLimit;
+
+  function showNotice(msg: string) {
+    setNotice(msg);
+    setTimeout(() => {
+      setNotice((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }
+
+  function addToCart(product: Product) {
+    setLastReceipt(null);
+    setLimitWarningConfirmed(false);
+
+    if (product.stock <= 0) {
+      showNotice(`Stok ${product.name} lagi habis. Tambah stok dulu di menu Produk ya.`);
+      return;
+    }
+
+    const existing = cart.find((c) => c.productId === product.id);
+    if (existing) {
+      if (existing.qty >= product.stock) {
+        showNotice(`Stok ${product.name} cuma tinggal ${product.stock}.`);
+        return;
+      }
+      setCart((prev) =>
+        prev.map((item) =>
+          item.productId === product.id ? { ...item, qty: item.qty + 1 } : item
+        )
+      );
+    } else {
+      setCart((prev) => [
+        ...prev,
+        { productId: product.id, name: product.name, price: product.price, qty: 1 },
+      ]);
+    }
+  }
+
+  function updateCartQty(productId: string, delta: number) {
+    setLimitWarningConfirmed(false);
+    const product = products.find((p) => p.id === productId);
+    const maxStock = product ? product.stock : 9999;
+
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if (item.productId !== productId) return item;
+          const nextQty = item.qty + delta;
+          if (nextQty <= 0) return null;
+          if (nextQty > maxStock) {
+            showNotice(`Stok ${item.name} cuma tinggal ${maxStock}.`);
+            return item;
+          }
+          return { ...item, qty: nextQty };
+        })
+        .filter((x): x is CartItem => x !== null)
+    );
+  }
+
+  function removeCartItem(productId: string) {
+    setLimitWarningConfirmed(false);
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+  }
+
+  function handleCheckout() {
+    if (cart.length === 0) return;
+
+    if (paymentMethod === 'tunai') {
+      if (cashReceivedNum < cartTotal) {
+        showNotice('Uang yang diterima masih kurang dari total belanja.');
+        return;
+      }
+      onCompleteSale({
+        items: cart,
+        total: cartTotal,
+        paymentMethod: 'tunai',
+        cashReceived: cashReceivedNum,
+        change: cashChange,
+      });
+      setLastReceipt({
+        total: cartTotal,
+        method: 'tunai',
+        change: cashChange,
+        itemCount: cartItemCount,
+      });
+    } else if (paymentMethod === 'qris') {
+      onCompleteSale({
+        items: cart,
+        total: cartTotal,
+        paymentMethod: 'qris',
+      });
+      setLastReceipt({
+        total: cartTotal,
+        method: 'qris',
+        itemCount: cartItemCount,
+      });
+    } else {
+      if (!selectedCustomerSummary) {
+        showNotice('Pilih dulu nama pelanggan untuk kasbon ya.');
+        return;
+      }
+      if (willExceedLimit && !limitWarningConfirmed) {
+        setLimitWarningConfirmed(true);
+        return;
+      }
+      onCompleteSale({
+        items: cart,
+        total: cartTotal,
+        paymentMethod: 'kasbon',
+        customerId: selectedCustomerSummary.customer.id,
+        customerName: selectedCustomerSummary.customer.nickname,
+      });
+      setLastReceipt({
+        total: cartTotal,
+        method: 'kasbon',
+        customerName: selectedCustomerSummary.customer.nickname,
+        itemCount: cartItemCount,
+      });
+    }
+
+    setCart([]);
+    setCashDigits('');
+    setLimitWarningConfirmed(false);
+    setMobilePane('catalog');
+  }
+
+  const canSubmit =
+    cart.length > 0 &&
+    (paymentMethod === 'qris' ||
+      (paymentMethod === 'tunai' && cashReceivedNum >= cartTotal) ||
+      (paymentMethod === 'kasbon' && selectedCustomerSummary !== null));
+
+  return (
+    <div className="space-y-4">
+      {/* KONFIRMASI TRANSAKSI BARU TERSIMPAN */}
+      {lastReceipt && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-base font-bold text-emerald-950">
+                {lastReceipt.method === 'kasbon'
+                  ? `Kasbon atas nama ${lastReceipt.customerName} sudah dicatat!`
+                  : lastReceipt.method === 'qris'
+                    ? 'Pembayaran QRIS berhasil dicatat!'
+                    : 'Pembayaran tunai berhasil dicatat!'}
+              </h2>
+              <p className="text-sm text-emerald-900 mt-0.5 tabular-nums">
+                {lastReceipt.itemCount} barang · Total {formatRupiah(lastReceipt.total)}
+                {lastReceipt.method === 'tunai' &&
+                  typeof lastReceipt.change === 'number' &&
+                  ` · Kembalian: ${formatRupiah(lastReceipt.change)}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {lastReceipt.method === 'kasbon' && (
+              <button
+                type="button"
+                onClick={onGoToKasbon}
+                className="min-h-[44px] px-4 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-semibold text-sm hover:bg-emerald-100/50"
+              >
+                Lihat Halaman Kasbon
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setLastReceipt(null)}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-700 text-white font-semibold text-sm hover:bg-emerald-800"
+            >
+              Oke, Lanjut
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* NOTIFIKASI RINGAN */}
+      {notice && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm font-semibold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* MOBILE PANE SWITCHER (Pilih Barang vs Keranjang & Bayar) */}
+      <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 bg-stone-200/70 rounded-xl">
+        <button
+          type="button"
+          onClick={() => setMobilePane('catalog')}
+          className={`min-h-[46px] px-3 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-2 ${
+            mobilePane === 'catalog'
+              ? 'bg-white text-stone-900 shadow-xs'
+              : 'text-stone-600'
+          }`}
+        >
+          <ShoppingBag className="w-4 h-4" />
+          <span>Pilih Barang</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('cart')}
+          className={`min-h-[46px] px-3 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-2 tabular-nums ${
+            mobilePane === 'cart'
+              ? 'bg-white text-stone-900 shadow-xs'
+              : cartItemCount > 0
+                ? 'bg-emerald-700 text-white'
+                : 'text-stone-600'
+          }`}
+        >
+          <ShoppingCart className="w-4 h-4" />
+          <span>
+            Keranjang ({cartItemCount})
+            {cartTotal > 0 ? ` · ${formatRupiah(cartTotal)}` : ''}
+          </span>
+        </button>
+      </div>
+
+      {products.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-stone-100 text-stone-600 flex items-center justify-center mx-auto">
+            <ShoppingBag className="w-6 h-6" />
+          </div>
+          <div className="max-w-md mx-auto space-y-1.5">
+            <h2 className="text-lg font-bold text-stone-900">Belum ada produk untuk dijual</h2>
+            <p className="text-sm text-stone-600">
+              Tambahkan barang dagangan dulu di menu Produk, atau isi contoh data untuk mencoba
+              kasir.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row justify-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onGoToProducts}
+              className="min-h-[48px] px-5 rounded-xl bg-emerald-700 text-white font-semibold text-sm hover:bg-emerald-800 inline-flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Produk</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLoadSample}
+              className="min-h-[48px] px-5 rounded-xl border border-stone-300 bg-white text-stone-800 font-semibold text-sm hover:bg-stone-50 inline-flex items-center justify-center gap-2"
+            >
+              <Sparkles className="w-4 h-4 text-emerald-700" />
+              <span>Isi contoh data</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* KOLOM KIRI: KATALOG BARANG */}
+          <div
+            className={`lg:col-span-7 space-y-3 ${
+              mobilePane === 'catalog' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <div className="bg-white rounded-2xl border border-stone-200/90 p-3.5 flex items-center gap-2.5">
+              <Search className="w-5 h-5 text-stone-400 shrink-0 ml-1" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari barang yang dibeli..."
+                className="w-full min-h-[40px] bg-transparent text-base text-stone-900 placeholder:text-stone-400 focus:outline-none"
+              />
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-sm text-stone-500">
+                Barang "{searchQuery}" tidak ketemu.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                {filteredProducts.map((product) => {
+                  const inCart = cart.find((c) => c.productId === product.id);
+                  const isOut = product.stock <= 0;
+                  const isLow = product.stock > 0 && product.stock <= LOW_STOCK_THRESHOLD;
+
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => addToCart(product)}
+                      className={`relative min-h-[112px] p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all active:scale-[0.98] ${
+                        isOut
+                          ? 'bg-stone-100/80 border-stone-200 opacity-75'
+                          : inCart
+                            ? 'bg-emerald-50/60 border-emerald-600 ring-1 ring-emerald-600'
+                            : 'bg-white border-stone-200/90 hover:border-stone-300 hover:bg-stone-50/40'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-sm sm:text-base font-bold text-stone-900 leading-snug line-clamp-2">
+                            {product.name}
+                          </h3>
+                          {inCart && (
+                            <span className="shrink-0 min-w-[26px] h-6 px-1.5 rounded-lg bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center tabular-nums">
+                              {inCart.qty}x
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 space-y-0.5">
+                        <p className="text-base sm:text-lg font-extrabold text-stone-900 tabular-nums">
+                          {formatRupiah(product.price)}
+                        </p>
+                        <p
+                          className={`text-xs font-semibold tabular-nums ${
+                            isOut || isLow ? 'text-red-700' : 'text-stone-500'
+                          }`}
+                        >
+                          {isOut
+                            ? 'Stok habis'
+                            : isLow
+                              ? `Stok tinggal ${product.stock}`
+                              : `Stok: ${product.stock}`}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Tombol ringkas ke keranjang di bawah grid pada HP */}
+            {cartItemCount > 0 && (
+              <div className="lg:hidden pt-1">
+                <button
+                  type="button"
+                  onClick={() => setMobilePane('cart')}
+                  className="w-full min-h-[54px] px-5 rounded-2xl bg-emerald-700 text-white font-bold text-base flex items-center justify-between shadow-sm active:scale-[0.99] transition-transform"
+                >
+                  <span>Lanjut Bayar ({cartItemCount} barang)</span>
+                  <span className="tabular-nums">{formatRupiah(cartTotal)}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* KOLOM KANAN: KERANJANG & CARA BAYAR */}
+          <div
+            className={`lg:col-span-5 bg-white rounded-2xl border border-stone-200/90 overflow-hidden lg:sticky lg:top-20 ${
+              mobilePane === 'cart' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+              <h2 className="text-lg font-bold text-stone-900">
+                Keranjang ({cartItemCount})
+              </h2>
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCart([]);
+                    setCashDigits('');
+                    setLimitWarningConfirmed(false);
+                  }}
+                  className="text-xs font-semibold text-red-600 hover:text-red-800 px-2 py-1"
+                >
+                  Kosongkan
+                </button>
+              )}
+            </div>
+
+            {cart.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <ShoppingCart className="w-8 h-8 text-stone-300 mx-auto" />
+                <p className="text-sm font-semibold text-stone-700">Keranjang masih kosong</p>
+                <p className="text-xs text-stone-500">
+                  Ketuk barang di sebelah kiri untuk memasukkannya ke keranjang.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-100">
+                {/* DAFTAR ITEM KERANJANG */}
+                <ul className="divide-y divide-stone-100 max-h-[280px] overflow-y-auto px-5">
+                  {cart.map((item) => (
+                    <li key={item.productId} className="py-3.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-stone-900 truncate">{item.name}</p>
+                        <p className="text-xs text-stone-500 tabular-nums">
+                          {formatRupiah(item.price)} x {item.qty} ={' '}
+                          <strong className="text-stone-800">
+                            {formatRupiah(item.price * item.qty)}
+                          </strong>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.productId, -1)}
+                          className="min-h-[44px] min-w-[44px] rounded-xl border border-stone-200 bg-stone-50 text-stone-800 flex items-center justify-center hover:bg-stone-100"
+                          aria-label={`Kurangi ${item.name}`}
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="w-8 text-center text-sm font-extrabold tabular-nums">
+                          {item.qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.productId, 1)}
+                          className="min-h-[44px] min-w-[44px] rounded-xl border border-stone-200 bg-stone-50 text-stone-800 flex items-center justify-center hover:bg-stone-100"
+                          aria-label={`Tambah ${item.name}`}
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeCartItem(item.productId)}
+                          className="min-h-[44px] min-w-[40px] rounded-xl text-stone-400 hover:text-red-600 flex items-center justify-center"
+                          aria-label={`Hapus ${item.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                {/* TOTAL & CARA BAYAR */}
+                <div className="p-5 space-y-4">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-sm font-semibold text-stone-600">Total Belanja</span>
+                    <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 tabular-nums">
+                      {formatRupiah(cartTotal)}
+                    </span>
+                  </div>
+
+                  {/* Pilih cara bayar */}
+                  <div>
+                    <span className="block text-xs font-semibold text-stone-600 mb-2">
+                      Pilih cara bayar
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod('tunai');
+                          setLimitWarningConfirmed(false);
+                        }}
+                        className={`min-h-[52px] px-2 rounded-xl border font-bold text-sm flex flex-col items-center justify-center gap-1 transition-all ${
+                          paymentMethod === 'tunai'
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                        }`}
+                      >
+                        <BanknoteIcon />
+                        <span>Tunai</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod('qris');
+                          setLimitWarningConfirmed(false);
+                        }}
+                        className={`min-h-[52px] px-2 rounded-xl border font-bold text-sm flex flex-col items-center justify-center gap-1 transition-all ${
+                          paymentMethod === 'qris'
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                        }`}
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>QRIS</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod('kasbon');
+                          setLimitWarningConfirmed(false);
+                        }}
+                        className={`min-h-[52px] px-2 rounded-xl border font-bold text-sm flex flex-col items-center justify-center gap-1 transition-all ${
+                          paymentMethod === 'kasbon'
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                        }`}
+                      >
+                        <Wallet className="w-4 h-4" />
+                        <span>Kasbon</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* DETAIL TUNAI */}
+                  {paymentMethod === 'tunai' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCashDigits(String(cartTotal))}
+                          className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                            cashReceivedNum === cartTotal
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-stone-50 text-stone-800 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          Uang Pas
+                        </button>
+                        {[10000, 20000, 50000, 100000].map((nominal) => (
+                          <button
+                            key={nominal}
+                            type="button"
+                            onClick={() => setCashDigits(String(nominal))}
+                            className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold tabular-nums transition-colors ${
+                              cashReceivedNum === nominal
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : 'bg-stone-50 text-stone-800 border-stone-200 hover:bg-stone-100'
+                            }`}
+                          >
+                            {formatRupiah(nominal)}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="cash-received"
+                          className="block text-xs font-semibold text-stone-600 mb-1.5"
+                        >
+                          Uang diterima
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-500">
+                            Rp
+                          </span>
+                          <input
+                            id="cash-received"
+                            type="text"
+                            inputMode="numeric"
+                            value={
+                              cashDigits
+                                ? new Intl.NumberFormat('id-ID').format(cashReceivedNum)
+                                : ''
+                            }
+                            onChange={(e) => setCashDigits(e.target.value.replace(/\D/g, ''))}
+                            placeholder="Isi jumlah uang..."
+                            className="w-full min-h-[48px] pl-11 pr-4 rounded-xl border border-stone-300 bg-white text-lg font-extrabold text-stone-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          />
+                        </div>
+                      </div>
+
+                      {cashDigits !== '' && (
+                        <div
+                          className={`p-3 rounded-xl border flex items-center justify-between ${
+                            cashChange >= 0
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : 'bg-red-50 border-red-200 text-red-800'
+                          }`}
+                        >
+                          <span className="text-sm font-semibold">
+                            {cashChange >= 0 ? 'Kembalian' : 'Uang kurang'}
+                          </span>
+                          <span className="text-lg font-extrabold tabular-nums">
+                            {formatRupiah(Math.abs(cashChange))}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* DETAIL QRIS */}
+                  {paymentMethod === 'qris' && (
+                    <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 text-xs sm:text-sm text-stone-700">
+                      Pembayaran <strong>QRIS</strong> hanya dicatat ke rekap hari ini. Pastikan
+                      pembeli sudah tunjukkan bukti bayar QRIS warung Anda.
+                    </div>
+                  )}
+
+                  {/* DETAIL KASBON */}
+                  {paymentMethod === 'kasbon' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-stone-600">
+                          Pilih pelanggan kasbon
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCustomerModalOpen(true)}
+                          className="min-h-[38px] px-3 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <UserPlus className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Pelanggan Baru</span>
+                        </button>
+                      </div>
+
+                      {customers.length > 4 && (
+                        <input
+                          type="search"
+                          value={customerSearch}
+                          onChange={(e) => setCustomerSearch(e.target.value)}
+                          placeholder="Cari nama pelanggan..."
+                          className="w-full min-h-[42px] px-3.5 rounded-xl border border-stone-200 bg-stone-50 text-sm text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      )}
+
+                      {filteredCustomers.length === 0 ? (
+                        <div className="p-4 rounded-xl border border-stone-200 bg-stone-50 text-center space-y-2">
+                          <p className="text-xs text-stone-600">
+                            {customers.length === 0
+                              ? 'Belum ada daftar pelanggan.'
+                              : `Nama "${customerSearch}" belum ada.`}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setCustomerModalOpen(true)}
+                            className="min-h-[42px] px-4 rounded-xl bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <UserPlus className="w-4 h-4" />
+                            <span>Tambah Pelanggan Baru</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="max-h-[180px] overflow-y-auto divide-y divide-stone-100 border border-stone-200 rounded-xl">
+                          {filteredCustomers.map((s) => {
+                            const active = selectedCustomerId === s.customer.id;
+                            return (
+                              <button
+                                key={s.customer.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCustomerId(s.customer.id);
+                                  setLimitWarningConfirmed(false);
+                                }}
+                                className={`w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between text-left transition-colors ${
+                                  active ? 'bg-amber-50' : 'hover:bg-stone-50'
+                                }`}
+                              >
+                                <span
+                                  className={`text-sm font-bold ${
+                                    active ? 'text-amber-950' : 'text-stone-800'
+                                  }`}
+                                >
+                                  {s.customer.nickname}
+                                </span>
+                                <span className="text-xs text-stone-500 tabular-nums">
+                                  {s.unpaidTotal > 0
+                                    ? `Kasbon: ${formatRupiah(s.unpaidTotal)}`
+                                    : 'Belum ada kasbon'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {selectedCustomerSummary && (
+                        <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-700 space-y-1">
+                          <div className="flex justify-between">
+                            <span>Kasbon {selectedCustomerSummary.customer.nickname} sekarang:</span>
+                            <strong className="tabular-nums">
+                              {formatRupiah(selectedCustomerSummary.unpaidTotal)}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between text-sm text-stone-900 font-bold">
+                            <span>Total kasbon nanti:</span>
+                            <span className="tabular-nums text-red-700">
+                              {formatRupiah(projectedKasbon)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* PERINGATAN BATAS KASBON */}
+                      {willExceedLimit && selectedCustomerSummary?.customer.creditLimit && (
+                        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 space-y-2">
+                          <div className="flex items-start gap-2 text-red-900 text-xs sm:text-sm">
+                            <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                            <div>
+                              <p className="font-bold">Peringatan: Melewati Batas Kasbon!</p>
+                              <p className="mt-0.5">
+                                Total kasbon{' '}
+                                <strong>{selectedCustomerSummary.customer.nickname}</strong> akan
+                                menjadi{' '}
+                                <strong className="tabular-nums">
+                                  {formatRupiah(projectedKasbon)}
+                                </strong>{' '}
+                                (batasnya{' '}
+                                <strong className="tabular-nums">
+                                  {formatRupiah(selectedCustomerSummary.customer.creditLimit)}
+                                </strong>
+                                ).
+                              </p>
+                            </div>
+                          </div>
+                          {limitWarningConfirmed && (
+                            <p className="text-xs font-bold text-red-800 pl-7">
+                              Ketuk tombol di bawah sekali lagi kalau yakin tetap catat sebagai
+                              kasbon.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* TOMBOL SIMPAN TRANSAKSI */}
+                  <button
+                    type="button"
+                    disabled={!canSubmit}
+                    onClick={handleCheckout}
+                    className={`w-full min-h-[54px] px-5 rounded-xl font-bold text-base transition-all ${
+                      !canSubmit
+                        ? 'bg-stone-200 text-stone-500 cursor-not-allowed'
+                        : paymentMethod === 'kasbon'
+                          ? willExceedLimit && limitWarningConfirmed
+                            ? 'bg-red-700 text-white hover:bg-red-800 active:scale-[0.99]'
+                            : 'bg-amber-600 text-white hover:bg-amber-700 active:scale-[0.99]'
+                          : 'bg-emerald-700 text-white hover:bg-emerald-800 active:scale-[0.99]'
+                    }`}
+                  >
+                    {paymentMethod === 'kasbon'
+                      ? willExceedLimit
+                        ? limitWarningConfirmed
+                          ? 'Tetap Simpan Kasbon'
+                          : 'Simpan Sebagai Kasbon (Cek Batas)'
+                        : 'Catat Kasbon'
+                      : paymentMethod === 'qris'
+                        ? 'Catat Bayar QRIS'
+                        : 'Simpan Pembayaran Tunai'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <CustomerFormModal
+        isOpen={customerModalOpen}
+        onClose={() => setCustomerModalOpen(false)}
+        onSave={(data) => {
+          const created = onAddCustomer(data);
+          setSelectedCustomerId(created.id);
+          setCustomerModalOpen(false);
+          setLimitWarningConfirmed(false);
+        }}
+      />
+    </div>
+  );
+}
+
+function BanknoteIcon() {
+  return <CreditCard className="w-4 h-4" />;
+}

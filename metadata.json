@@ -1,0 +1,8 @@
+{
+  "name": "Toko Ku",
+  "description": "Aplikasi kasir dan catatan kasbon sederhana untuk warung kelontong.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

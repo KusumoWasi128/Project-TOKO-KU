@@ -1,0 +1,168 @@
+import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { Product } from '../types';
+import { parseDigits } from '../utils/format';
+
+interface ProductFormModalProps {
+  isOpen: boolean;
+  initialProduct?: Product | null;
+  onClose: () => void;
+  onSave: (data: { name: string; price: number; stock: number }) => void;
+}
+
+export function ProductFormModal({
+  isOpen,
+  initialProduct,
+  onClose,
+  onSave,
+}: ProductFormModalProps) {
+  const [name, setName] = useState('');
+  const [priceDigits, setPriceDigits] = useState('');
+  const [stockDigits, setStockDigits] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setName(initialProduct?.name ?? '');
+      setPriceDigits(initialProduct ? String(initialProduct.price) : '');
+      setStockDigits(initialProduct ? String(initialProduct.stock) : '10');
+      setError('');
+    }
+  }, [isOpen, initialProduct]);
+
+  if (!isOpen) return null;
+
+  const priceNum = parseDigits(priceDigits);
+  const stockNum = parseDigits(stockDigits);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Nama produk wajib diisi ya.');
+      return;
+    }
+    if (priceNum <= 0) {
+      setError('Harga jual harus lebih dari Rp 0.');
+      return;
+    }
+    onSave({
+      name: trimmed,
+      price: priceNum,
+      stock: stockNum,
+    });
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="product-modal-title"
+    >
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
+        <div className="sm:hidden w-10 h-1.5 bg-stone-300 rounded-full mx-auto mt-3" />
+        <div className="flex items-center justify-between px-5 py-4 border-b border-stone-100">
+          <h2 id="product-modal-title" className="text-lg font-bold text-stone-900">
+            {initialProduct ? 'Ubah Produk' : 'Tambah Produk Baru'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100 hover:text-stone-800 transition-colors"
+            aria-label="Tutup"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div>
+            <label
+              htmlFor="prod-name"
+              className="block text-sm font-semibold text-stone-800 mb-1.5"
+            >
+              Nama barang <span className="text-red-600">*</span>
+            </label>
+            <input
+              id="prod-name"
+              type="text"
+              autoFocus
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError('');
+              }}
+              placeholder="Contoh: Beras 5 kg, Telur 1 kg"
+              className="w-full min-h-[48px] px-4 rounded-xl border border-stone-300 bg-white text-base text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="prod-price"
+                className="block text-sm font-semibold text-stone-800 mb-1.5"
+              >
+                Harga jual <span className="text-red-600">*</span>
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-stone-500">
+                  Rp
+                </span>
+                <input
+                  id="prod-price"
+                  type="text"
+                  inputMode="numeric"
+                  value={priceDigits ? new Intl.NumberFormat('id-ID').format(priceNum) : ''}
+                  onChange={(e) => {
+                    setPriceDigits(e.target.value.replace(/\D/g, ''));
+                    setError('');
+                  }}
+                  placeholder="0"
+                  className="w-full min-h-[48px] pl-10 pr-3 rounded-xl border border-stone-300 bg-white text-base font-bold text-stone-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="prod-stock"
+                className="block text-sm font-semibold text-stone-800 mb-1.5"
+              >
+                Stok sekarang
+              </label>
+              <input
+                id="prod-stock"
+                type="text"
+                inputMode="numeric"
+                value={stockDigits}
+                onChange={(e) => setStockDigits(e.target.value.replace(/\D/g, ''))}
+                placeholder="0"
+                className="w-full min-h-[48px] px-4 rounded-xl border border-stone-300 bg-white text-base font-bold text-stone-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
+
+          <div className="pt-2 flex flex-col-reverse sm:flex-row gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full sm:w-auto min-h-[48px] px-5 rounded-xl border border-stone-300 text-stone-700 font-semibold text-base hover:bg-stone-50 transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="w-full sm:flex-1 min-h-[48px] px-5 rounded-xl bg-emerald-700 text-white font-semibold text-base hover:bg-emerald-800 active:scale-[0.99] transition-all"
+            >
+              {initialProduct ? 'Simpan Perubahan' : 'Simpan Produk'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

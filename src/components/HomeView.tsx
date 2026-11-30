@@ -1,0 +1,269 @@
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, ShoppingCart, Sparkles, Wallet } from 'lucide-react';
+import { Customer, KasbonPayment, Transaction } from '../types';
+import { formatRupiah } from '../utils/format';
+import { computeCustomerSummaries } from '../utils/kasbon';
+import { PWAInstallButton } from './PWAInstallButton';
+
+export const LOGO_SRC =
+  '/assets/aistudio/Gemini_Generated_Image_1gm3vy1gm3vy1gm3_04454efa.jpeg';
+
+const REMINDERS = [
+  'Sudahkah Anda sholat Wajib Tepat Waktu',
+  'Ingat Berzikir Kapanpun',
+  'Sodaqoh Selain Menambah Pahala Juga Menambah Rezeki',
+  'Fokus pada progres, bukan validasi.',
+  'Bangun pagi itu berat, tapi bangkrut lebih berat.',
+  'Nilai dirimu nggak ditentukan oleh pencapaian orang lain',
+  'Bersyukur membuat kita lebih mampu menghargai apa yang sudah dimiliki.',
+];
+
+const TEN_MINUTES_MS = 10 * 60 * 1000;
+const REMINDER_STORAGE_KEY = 'tokoku_reminder_state_v1';
+
+interface ReminderState {
+  index: number;
+  updatedAt: number;
+}
+
+function pickRandomIndex(excludeIndex?: number): number {
+  if (REMINDERS.length <= 1) return 0;
+  let next = Math.floor(Math.random() * REMINDERS.length);
+  while (next === excludeIndex) {
+    next = Math.floor(Math.random() * REMINDERS.length);
+  }
+  return next;
+}
+
+function loadOrInitReminder(): ReminderState {
+  const now = Date.now();
+  try {
+    const raw = localStorage.getItem(REMINDER_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ReminderState;
+      if (
+        typeof parsed.index === 'number' &&
+        parsed.index >= 0 &&
+        parsed.index < REMINDERS.length &&
+        typeof parsed.updatedAt === 'number'
+      ) {
+        if (now - parsed.updatedAt >= TEN_MINUTES_MS) {
+          const rotated = { index: pickRandomIndex(parsed.index), updatedAt: now };
+          localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(rotated));
+          return rotated;
+        }
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  const initial = { index: pickRandomIndex(), updatedAt: now };
+  try {
+    localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(initial));
+  } catch {
+    // Ignore storage write errors
+  }
+  return initial;
+}
+
+interface HomeViewProps {
+  customers: Customer[];
+  transactions: Transaction[];
+  kasbonPayments: KasbonPayment[];
+  onGoToKasir: () => void;
+  onGoToKasbon: () => void;
+}
+
+export function HomeView({
+  customers,
+  transactions,
+  kasbonPayments,
+  onGoToKasir,
+  onGoToKasbon,
+}: HomeViewProps) {
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [reminderState, setReminderState] = useState<ReminderState>(() =>
+    loadOrInitReminder()
+  );
+  const [logoError, setLogoError] = useState(false);
+
+  // Jam & tanggal mengikuti waktu default di HP/perangkat pengguna
+  useEffect(() => {
+    const clockTimer = setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+    return () => clearInterval(clockTimer);
+  }, []);
+
+  // Ganti pengingat secara acak setiap 10 menit sekali
+  useEffect(() => {
+    const elapsed = Date.now() - reminderState.updatedAt;
+    const delayUntilNext = Math.max(1000, TEN_MINUTES_MS - elapsed);
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const rotate = () => {
+      setReminderState((prev) => {
+        const next: ReminderState = {
+          index: pickRandomIndex(prev.index),
+          updatedAt: Date.now(),
+        };
+        try {
+          localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    };
+
+    const timeoutId = setTimeout(() => {
+      rotate();
+      intervalId = setInterval(rotate, TEN_MINUTES_MS);
+    }, delayUntilNext);
+
+    return () => {
+      clearTimeout(timeoutId);
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [reminderState.updatedAt]);
+
+  function handleManualShuffle() {
+    const next: ReminderState = {
+      index: pickRandomIndex(reminderState.index),
+      updatedAt: Date.now(),
+    };
+    setReminderState(next);
+    try {
+      localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const summaries = useMemo(
+    () => computeCustomerSummaries(customers, transactions, kasbonPayments),
+    [customers, transactions, kasbonPayments]
+  );
+
+  const unpaidCustomers = useMemo(
+    () => summaries.filter((s) => s.unpaidTotal > 0),
+    [summaries]
+  );
+
+  const totalUnpaid = useMemo(
+    () => unpaidCustomers.reduce((sum, s) => sum + s.unpaidTotal, 0),
+    [unpaidCustomers]
+  );
+
+  const timeFormatted = now.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+
+  const dateFormatted = now.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-5">
+      {/* KARTU UTAMA: LOGO TOKO KU + JAM & TANGGAL */}
+      <section className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden shadow-xs">
+        <div className="bg-[#48164B] px-6 py-7 sm:py-8 flex flex-col items-center justify-center text-center">
+          {!logoError ? (
+            <img
+              src={LOGO_SRC}
+              alt="Logo Toko Ku"
+              referrerPolicy="no-referrer"
+              onError={() => setLogoError(true)}
+              className="w-56 sm:w-64 h-28 sm:h-32 object-cover object-center rounded-2xl"
+            />
+          ) : (
+            <div className="py-4 text-3xl font-extrabold tracking-tight text-white">
+              TOKO KU
+            </div>
+          )}
+        </div>
+
+        <div className="p-6 sm:p-8 text-center space-y-2">
+          <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-stone-900 tabular-nums">
+            {timeFormatted}
+          </p>
+          <p className="text-base sm:text-lg font-semibold text-stone-600 capitalize">
+            {dateFormatted}
+          </p>
+        </div>
+      </section>
+
+      {/* KARTU PENGINGAT (MUNCUL RANDOM SETIAP 10 MENIT) */}
+      <section className="bg-white rounded-2xl border border-stone-200/90 p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>Pengingat Harian</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleManualShuffle}
+            className="min-h-[40px] px-3 rounded-xl border border-stone-200 text-xs font-semibold text-stone-600 hover:bg-stone-50 hover:text-stone-900 inline-flex items-center gap-1.5 transition-colors"
+            title="Ganti pengingat"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Ganti</span>
+          </button>
+        </div>
+
+        <blockquote className="text-lg sm:text-xl font-bold text-stone-900 leading-relaxed [text-wrap:balance]">
+          “{REMINDERS[reminderState.index]}”
+        </blockquote>
+
+        <p className="text-xs text-stone-500">
+          Pengingat berganti acak otomatis setiap 10 menit sekali.
+        </p>
+      </section>
+
+      {/* PINTASAN CEPAT KASIR & KASBON */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <button
+          type="button"
+          onClick={onGoToKasir}
+          className="min-h-[76px] p-5 rounded-2xl bg-emerald-700 text-white text-left hover:bg-emerald-800 active:scale-[0.99] transition-all flex items-center justify-between gap-4"
+        >
+          <div>
+            <p className="text-lg font-extrabold">Buka Kasir</p>
+            <p className="text-xs text-emerald-100 mt-0.5">
+              Catat belanja Tunai, QRIS, atau Kasbon
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <ShoppingCart className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onGoToKasbon}
+          className="min-h-[76px] p-5 rounded-2xl bg-white border border-stone-200/90 text-stone-900 text-left hover:bg-stone-50 active:scale-[0.99] transition-all flex items-center justify-between gap-4"
+        >
+          <div className="min-w-0">
+            <p className="text-lg font-extrabold">Lihat Kasbon</p>
+            <p className="text-xs text-stone-600 mt-0.5 tabular-nums truncate">
+              Belum dibayar: {formatRupiah(totalUnpaid)} ({unpaidCustomers.length} orang)
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
+            <Wallet className="w-5 h-5" />
+          </div>
+        </button>
+      </section>
+
+      <PWAInstallButton />
+    </div>
+  );
+}
